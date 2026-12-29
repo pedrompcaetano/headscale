@@ -1,18 +1,18 @@
 # 4via6 DNS sidecar (prototype)
 
 A small standalone DNS responder that gives 4via6 subnet hosts names under a
-custom `dns.base_domain` without changing the Tailscale client. It answers
+custom DNS domain without changing the Tailscale client. It answers
 MagicDNS-style names of the form:
 
 ```text
 <ipv4-with-dashes>-via-<site-id>.<domain>
 ```
 
-For example, with domain `4via6.example.com`, `10.100.10.1` in site
+For example, with domain `4via6.example.net`, `10.100.10.1` in site
 ID `1` resolves as:
 
 ```text
-10-100-10-1-via-1.4via6.example.com AAAA fd7a:115c:a1e0:b1a:0:1:a64:a01
+10-100-10-1-via-1.4via6.example.net AAAA fd7a:115c:a1e0:b1a:0:1:a64:a01
 ```
 
 Resolution is restricted to 4via6 routes that Headscale currently serves:
@@ -52,7 +52,7 @@ Set the required options through flags or environment variables:
 ```sh
 HEADSCALE_URL="https://headscale.example.com" \
 HEADSCALE_API_KEY="<api-key>" \
-DOMAIN="4via6.example.com" \
+DOMAIN="4via6.example.net" \
 LISTEN_ADDR=":53" \
 ./4via6-dns
 ```
@@ -72,7 +72,7 @@ needs outbound HTTPS access to Headscale.
 
 ## Headscale configuration
 
-Route queries for a dedicated subdomain under the custom base domain to the
+Route queries for a dedicated domain **outside `dns.base_domain`** to the
 sidecar with split DNS:
 
 ```yaml
@@ -80,14 +80,21 @@ dns:
   base_domain: example.com
   nameservers:
     split:
-      4via6.example.com:
+      # Must not be a subdomain of dns.base_domain (see note below).
+      4via6.example.net:
         # Tailnet address where the sidecar listens on UDP/TCP 53.
         - fd7a:115c:a1e0::1234
 ```
 
+The domain must not be `dns.base_domain` or a subdomain of it. Tailscale's
+client resolver treats `dns.base_domain` (`LocalDomains`) as authoritative and
+returns `NXDOMAIN` for unknown names under it before consulting split DNS
+routes, so a split route such as `4via6.example.com` under
+`base_domain: example.com` is never forwarded to the sidecar. Use a separate
+domain (for example `4via6.example.net` while the base domain is `example.com`).
+
 The sidecar must be reachable at that address on port 53 from tailnet clients
-(UDP and TCP), including Headscale ACLs. With the Tailscale client, the split
-route for the subdomain takes precedence over the base-domain MagicDNS route.
+(UDP and TCP), including Headscale ACLs.
 
 ## Hardening and rootless deployment
 
@@ -114,7 +121,7 @@ podman run -d --name 4via6-dns \
   --security-opt seccomp=4via6-dns-seccomp.json \
   --sysctl net.ipv4.ip_unprivileged_port_start=53 \
   -e LISTEN_ADDR=:53 \
-  -e DOMAIN=4via6.example.com \
+  -e DOMAIN=4via6.example.net \
   -e HEADSCALE_URL=https://headscale.example.com \
   --env-file 4via6-dns.env \
   -p 53:53/udp -p 53:53/tcp \
@@ -139,7 +146,7 @@ NoNewPrivileges=true
 SeccompProfile=/path/to/4via6-dns-seccomp.json
 Sysctl=net.ipv4.ip_unprivileged_port_start=53
 Environment=LISTEN_ADDR=:53
-Environment=DOMAIN=4via6.example.com
+Environment=DOMAIN=4via6.example.net
 Environment=HEADSCALE_URL=https://headscale.example.com
 EnvironmentFile=/path/to/4via6-dns.env
 # Add Network=/PublishPort= as appropriate for the tailnet address.
@@ -156,7 +163,7 @@ CGO_ENABLED=0 go build -o /tmp/4via6-dns .
 Query the sidecar directly, for example:
 
 ```sh
-dig @fd7a:115c:a1e0::1234 10-100-10-1-via-1.4via6.example.com AAAA
+dig @fd7a:115c:a1e0::1234 10-100-10-1-via-1.4via6.example.net AAAA
 ```
 
 ## Prototype limitations
