@@ -1,0 +1,125 @@
+# 4via6 DNS sidecar (prototype)
+
+A small standalone DNS responder that gives 4via6 subnet hosts names under a
+custom `dns.base_domain` without changing the Tailscale client. It answers
+MagicDNS-style names of the form:
+
+```text
+<ipv4-with-dashes>-via-<site-id>.<domain>
+```
+
+For example, with domain `4via6.example.com`, `10.100.10.1` in site
+ID `1` resolves as:
+
+```text
+10-100-10-1-via-1.4via6.example.com AAAA fd7a:115c:a1e0:b1a:0:1:a64:a01
+```
+
+Resolution is restricted to 4via6 routes that Headscale currently serves:
+only routes in each node's `subnetRoutes` (the primary/active route set from
+`GET /api/v1/node`) are loaded. The sidecar polls Headscale; a withdrawn,
+unapproved or unserved route stops resolving on the next poll.
+
+This is a design prototype for a possible Headscale companion or built-in
+feature. It has not been adopted or merged upstream.
+
+## How it works
+
+1. Poll Headscale's `/api/v1/node` endpoint with an API key.
+2. Keep only valid 4via6 route prefixes in `fd7a:115c:a1e0:b1a::/64` from
+   active route fields (`subnetRoutes`/`servingRoutes`, or the intersection of
+   advertised and approved route fields).
+3. Serve DNS over UDP and TCP on port 53 for the configured domain.
+4. Decode `Q-R-S-T-via-X` labels to their 4via6 address and return an `AAAA`
+   answer only when that address falls inside an active route prefix.
+   `A` queries return `NOERROR` with an empty answer; unknown names under the
+   domain return `NXDOMAIN`; other domains return `REFUSED`.
+
+The sidecar is stateless: it does not know or probe LAN hosts, and it does not
+enumerate subnet addresses. Any hostname in an active route can therefore be
+resolved on demand without adding per-host records to Headscale.
+
+## Run
+
+Build with Go 1.27.5 (the prototype has no third-party dependencies):
+
+```sh
+go build -o 4via6-dns .
+```
+
+Set the required options through flags or environment variables:
+
+```sh
+HEADSCALE_URL="https://headscale.example.com" \
+HEADSCALE_API_KEY="<api-key>" \
+DOMAIN="4via6.example.com" \
+LISTEN_ADDR=":53" \
+./4via6-dns
+```
+
+| Flag | Environment | Default | Description |
+| --- | --- | --- | --- |
+| `-listen` | `LISTEN_ADDR` | `:53` | UDP and TCP listen address |
+| `-domain` | `DOMAIN` | required | DNS suffix this sidecar is authoritative for |
+| `-headscale-url` | `HEADSCALE_URL` | required | Headscale base URL |
+| `-api-key` | `HEADSCALE_API_KEY` | required | Headscale API key (`headscale apikeys create`) |
+| `-ca-cert` | `CA_CERT` | | optional PEM CA bundle for Headscale TLS |
+| `-poll-interval` | `POLL_INTERVAL` | `30s` | route refresh interval (minimum 1s) |
+| `-ttl` | `TTL` | `30s` | TTL of synthesized AAAA answers (minimum 1s) |
+
+The API key must be able to read nodes (`GET /api/v1/node`). The sidecar only
+needs outbound HTTPS access to Headscale.
+
+## Headscale configuration
+
+Route queries for a dedicated subdomain under the custom base domain to the
+sidecar with split DNS:
+
+```yaml
+dns:
+  base_domain: example.com
+  nameservers:
+    split:
+      4via6.example.com:
+        # Tailnet address where the sidecar listens on UDP/TCP 53.
+        - fd7a:115c:a1e0::1234
+```
+
+The sidecar must be reachable at that address on port 53 from tailnet clients
+(UDP and TCP), including Headscale ACLs. With the Tailscale client, the split
+route for the subdomain takes precedence over the base-domain MagicDNS route.
+
+For a rootless Podman deployment, allow an unprivileged port 53 bind (or run
+with equivalent capability) and do not expose port 53 publicly:
+
+```ini
+Sysctl=net.ipv4.ip_unprivileged_port_start=53
+```
+
+`Containerfile` builds a small image; adjust the user/port settings for the
+deployment.
+
+## Test
+
+```sh
+go test ./...
+go vet ./...
+CGO_ENABLED=0 go build -o /tmp/4via6-dns .
+```
+
+Query the sidecar directly, for example:
+
+```sh
+dig @fd7a:115c:a1e0::1234 10-100-10-1-via-1.4via6.example.com AAAA
+```
+
+## Prototype limitations
+
+- Currently reads Headscale's v1 node API (`/api/v1/node`), matching
+  Headscale v0.29.x. A production implementation should be updated for API v2
+  or integrated into Headscale.
+- Plain DNS only (UDP/TCP); no DNSSEC, TSIG, DoH or DoT.
+- Polling delay: a route change is visible after at most `poll-interval`
+  (plus DNS cache TTL on clients).
+- Split DNS must be reachable and trusted; the Tailscale client sends the
+  query to the configured resolver address.
