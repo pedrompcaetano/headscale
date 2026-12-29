@@ -75,6 +75,71 @@ Please refer to the official [Tailscale
 documentation](https://tailscale.com/docs/features/subnet-routers#use-your-subnet-routes-from-other-devices) for how to
 use a subnet router on different operating systems.
 
+#### Advertise IPv4 subnets over IPv6 (4via6)
+
+Nodes with the `disable-ipv4` node attribute, including an IPv6-only tailnet, have no Tailscale IPv4 address. Their
+clients cannot use plain IPv4 subnet routes. Tailscale implements
+[4via6 subnet routers](https://tailscale.com/docs/features/subnet-routers/4via6-subnets) for this case: the subnet
+router advertises an IPv6 prefix in the Tailscale 4via6 range, `fd7a:115c:a1e0:b1a::/64`, that maps to an IPv4 subnet.
+The client translates the IPv6 destination back to the IPv4 address, so IPv4 subnets remain reachable over an IPv6-only
+tailnet. Headscale treats these prefixes as ordinary IPv6 subnet routes and supports them with `disable-ipv4`.
+
+A 4via6 prefix embeds a site ID and the IPv4 prefix: the prefix length is `96` plus the IPv4 prefix length. Generate one
+with `tailscale debug via`:
+
+```console
+$ tailscale debug via 7 10.1.1.0/24
+fd7a:115c:a1e0:b1a:0:7:a01:100/120
+```
+
+Use a unique site ID (0-65535) for each overlapping IPv4 subnet. The subnet router must run Tailscale v1.24 or later
+(v1.58 or later for site IDs above 255). Advertise the generated prefix instead of the IPv4 CIDR:
+
+```console
+$ sudo tailscale set --advertise-routes=fd7a:115c:a1e0:b1a:0:7:a01:100/120
+```
+
+Approve it like any other subnet route:
+
+```console
+$ headscale nodes routes list
+$ headscale nodes routes set myrouter fd7a:115c:a1e0:b1a:0:7:a01:100/120
+```
+
+To auto-approve 4via6 routes, use the 4via6 prefix or the parent `fd7a:115c:a1e0:b1a::/64` in `autoApprovers`:
+
+```json title="Automatically approve 4via6 routes from tag:router"
+{
+  "tagOwners": {
+    "tag:router": ["alice@"]
+  },
+  "autoApprovers": {
+    "routes": {
+      "fd7a:115c:a1e0:b1a::/64": ["tag:router"]
+    }
+  }
+}
+```
+
+Access control rules must use the 4via6 IPv6 prefix, not the IPv4 subnet:
+
+```json title="Allow a user to reach the 4via6 subnet"
+{
+  "grants": [
+    {
+      "src": ["alice@"],
+      "dst": ["fd7a:115c:a1e0:b1a:0:7:a01:100/120"],
+      "ip": ["80,443"]
+    }
+  ]
+}
+```
+
+Accept the route on the client with `tailscale set --accept-routes` and connect using the 4via6 IPv6 address. For
+example, `10.1.1.16` in site ID `7` is reachable at `fd7a:115c:a1e0:b1a:0:7:a01:110`. Tailscale's 4via6 MagicDNS names
+such as `10-1-1-16-via-7` only resolve under `.tailscale.net` or `.ts.net` domains; with a custom `dns.base_domain`,
+use the IPv6 address or a DNS record pointing to it.
+
 ### Restrict the use of a subnet router with a policy
 
 The routes announced by subnet routers are available to the nodes in a tailnet. By default, without a policy enabled,

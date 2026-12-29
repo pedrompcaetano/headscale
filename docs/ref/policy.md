@@ -89,8 +89,8 @@ The refusals, each with the error Headscale logs:
   `invalid group member type`: list the users.
 - A grant with `via` steers traffic through the nodes carrying its tags. Its `dst` accepts only prefixes, hosts and
   `autogroup:internet`; anything else is refused with `cannot use via with non-IP dsts`. A prefix that overlaps the
-  Tailscale address ranges, except the 4via6 range, is refused with `cannot use via with tailscale IPs`. Write the
-  prefix the router serves, or `autogroup:internet`.
+  Tailscale address ranges, except the [4via6 range](routes.md#advertise-ipv4-subnets-over-ipv6-4via6), is refused with
+  `cannot use via with tailscale IPs`. Write the prefix the router serves, or `autogroup:internet`.
 
 ## Autogroups
 
@@ -253,7 +253,9 @@ configuration and attributes. At least the following node attributes are current
 - `magicdns-aaaa`: Respond to AAAA queries on the local [MagicDNS](https://tailscale.com/docs/features/magicdns)
   resolver at 100.100.100.100.
 - `disable-ipv4`: Selectively disable IPv4 for specific nodes. This may be useful to work around [CGNat
-  conflicts](https://tailscale.com/docs/reference/troubleshooting/network-configuration/cgnat-conflicts).
+  conflicts](https://tailscale.com/docs/reference/troubleshooting/network-configuration/cgnat-conflicts). To reach
+  IPv4 subnets from IPv6-only nodes, advertise them as [4via6
+  routes](routes.md#advertise-ipv4-subnets-over-ipv6-4via6).
 - `randomize-client-port`: Allocate a [random port for WireGuard
   traffic](https://tailscale.com/docs/reference/syntax/policy-file#randomizeclientport) instead of the static default
   port 41641.
