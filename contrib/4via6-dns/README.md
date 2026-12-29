@@ -152,6 +152,18 @@ EnvironmentFile=/path/to/4via6-dns.env
 # Add Network=/PublishPort= as appropriate for the tailnet address.
 ```
 
+## Container image
+
+A multi-arch (`linux/amd64`, `linux/arm64`) prototype image is published to
+GitHub Container Registry:
+
+```sh
+docker pull ghcr.io/pedrompcaetano/headscale-4via6-dns:latest
+```
+
+It is built and pushed from this directory by
+`.github/workflows/4via6-dns-image.yml` on the prototype branch.
+
 ## Test
 
 ```sh
