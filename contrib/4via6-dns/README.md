@@ -92,9 +92,9 @@ route for the subdomain takes precedence over the base-domain MagicDNS route.
 ## Hardening and rootless deployment
 
 The sidecar is stateless: it writes no files, uses no volumes, and needs no
-Linux capabilities. `Containerfile` builds a `scratch` image containing only
-the static binary, CA bundle, and minimal `/etc` files, and runs as uid/gid
-`65534:65534`.
+Linux capabilities. `Containerfile` builds a distroless static image
+(`gcr.io/distroless/static-debian12:nonroot`, no shell) containing the static
+binary and CA bundle, and runs as uid/gid `65534:65534`.
 
 `4via6-dns-seccomp.json` is an allowlist seccomp profile (`SCMP_ACT_ERRNO` /
 `ENOSYS` default) covering syscalls traced from startup, HTTPS route polling,

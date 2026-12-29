@@ -1,26 +1,14 @@
 FROM golang:1.27-alpine3.25 AS build
 
-RUN apk add --no-cache ca-certificates
-
 WORKDIR /src
 
 COPY go.mod ./
 COPY *.go ./
 
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/4via6-dns .
-RUN mkdir -p /out/etc \
-    && printf 'nobody:x:65534:65534:nobody:/nonexistent:/sbin/nologin\n' > /out/etc/passwd \
-    && printf 'nobody:x:65534:\n' > /out/etc/group \
-    && : > /out/etc/hosts \
-    && : > /out/etc/resolv.conf
 
-FROM scratch
+FROM gcr.io/distroless/static-debian12:nonroot
 
-COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=build /out/etc/passwd /etc/passwd
-COPY --from=build /out/etc/group /etc/group
-COPY --from=build /out/etc/hosts /etc/hosts
-COPY --from=build /out/etc/resolv.conf /etc/resolv.conf
 COPY --from=build /out/4via6-dns /usr/local/bin/4via6-dns
 
 USER 65534:65534
