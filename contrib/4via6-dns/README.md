@@ -1,5 +1,9 @@
 # 4via6 DNS sidecar (prototype)
 
+> This prototype moved to the standalone project
+> https://github.com/pedrompcaetano/headscale-4via6-dns
+> (this fork branch is kept as historical prototype).
+
 A small standalone DNS responder that gives 4via6 subnet hosts names under a
 custom DNS domain without changing the Tailscale client. It answers
 MagicDNS-style names of the form:
