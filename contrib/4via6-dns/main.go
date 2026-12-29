@@ -94,8 +94,8 @@ func parseFlags() (config, error) {
 	)
 	apiKey := flag.String(
 		"api-key",
-		os.Getenv("HEADSCALE_API_KEY"),
-		"Headscale API key (env HEADSCALE_API_KEY)",
+		"",
+		"Headscale API key (or env HEADSCALE_API_KEY)",
 	)
 	caCert := flag.String(
 		"ca-cert",
@@ -128,7 +128,12 @@ func parseFlags() (config, error) {
 		return config{}, fmt.Errorf("Headscale URL is required (set -headscale-url or HEADSCALE_URL)")
 	}
 
-	if strings.TrimSpace(*apiKey) == "" {
+	apiKeyValue := strings.TrimSpace(*apiKey)
+	if apiKeyValue == "" {
+		apiKeyValue = strings.TrimSpace(os.Getenv("HEADSCALE_API_KEY"))
+	}
+
+	if apiKeyValue == "" {
 		return config{}, fmt.Errorf("Headscale API key is required (set -api-key or HEADSCALE_API_KEY)")
 	}
 
@@ -144,7 +149,7 @@ func parseFlags() (config, error) {
 		listen:       *listen,
 		domain:       domainValue,
 		headscaleURL: *headscaleURL,
-		apiKey:       *apiKey,
+		apiKey:       apiKeyValue,
 		caCert:       *caCert,
 		pollInterval: *pollInterval,
 		ttl:          *ttl,
