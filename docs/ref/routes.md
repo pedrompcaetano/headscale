@@ -136,9 +136,42 @@ Access control rules must use the 4via6 IPv6 prefix, not the IPv4 subnet:
 ```
 
 Accept the route on the client with `tailscale set --accept-routes` and connect using the 4via6 IPv6 address. For
-example, `10.1.1.16` in site ID `7` is reachable at `fd7a:115c:a1e0:b1a:0:7:a01:110`. Tailscale's 4via6 MagicDNS names
-such as `10-1-1-16-via-7` only resolve under `.tailscale.net` or `.ts.net` domains; with a custom `dns.base_domain`,
-use the IPv6 address or a DNS record pointing to it.
+example, `10.1.1.16` in site ID `7` is reachable at `fd7a:115c:a1e0:b1a:0:7:a01:110`.
+
+Tailscale synthesizes 4via6 MagicDNS names such as `10-1-1-16-via-7` only when the query suffix ends in `.ts.net` or
+`.tailscale.net`. With a custom `dns.base_domain`, use one of these options:
+
+- Add an unused `.ts.net` or `.tailscale.net` suffix to `dns.search_domains` so short names expand to a suffix Tailscale
+  resolves locally:
+
+    ```yaml title="config.yaml"
+    dns:
+      search_domains:
+        - 4via6-example.ts.net
+    ```
+
+    The MagicDNS resolver must be handling DNS queries, which is the default with `dns.override_local_dns: true`. With
+    the example above, `10-1-1-16-via-7` is tried as `10-1-1-16-via-7.4via6-example.ts.net` and resolves to
+    `fd7a:115c:a1e0:b1a:0:7:a01:110`.
+
+- Add explicit `AAAA` records through MagicDNS with `dns.extra_records` or `dns.extra_records_path` (see [Setting extra
+  DNS records](dns.md#setting-extra-dns-records)). A name using the standard 4via6 form works as an ordinary record
+  under the custom base domain:
+
+    ```yaml title="config.yaml"
+    dns:
+      extra_records:
+        - name: "10-1-1-16-via-7.example.com"
+          type: "AAAA"
+          value: "fd7a:115c:a1e0:b1a:0:7:a01:110"
+    ```
+
+    `dns.extra_records_path` is watched and reloaded, so a script can generate and update records for the hosts that
+    need names, for example from an inventory of IPv4 addresses and site IDs. MagicDNS resolves extra records by exact
+    name only; there is no wildcard or on-demand synthesis, and `dns.extra_records_path` cannot be combined with inline
+    `dns.extra_records`.
+
+- Use the numeric 4via6 IPv6 address directly.
 
 ### Restrict the use of a subnet router with a policy
 
