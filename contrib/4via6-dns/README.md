@@ -89,15 +89,61 @@ The sidecar must be reachable at that address on port 53 from tailnet clients
 (UDP and TCP), including Headscale ACLs. With the Tailscale client, the split
 route for the subdomain takes precedence over the base-domain MagicDNS route.
 
-For a rootless Podman deployment, allow an unprivileged port 53 bind (or run
-with equivalent capability) and do not expose port 53 publicly:
+## Hardening and rootless deployment
 
-```ini
-Sysctl=net.ipv4.ip_unprivileged_port_start=53
+The sidecar is stateless: it writes no files, uses no volumes, and needs no
+Linux capabilities. `Containerfile` builds a `scratch` image containing only
+the static binary, CA bundle, and minimal `/etc` files, and runs as uid/gid
+`65534:65534`.
+
+`4via6-dns-seccomp.json` is an allowlist seccomp profile (`SCMP_ACT_ERRNO` /
+`ENOSYS` default) covering syscalls traced from startup, HTTPS route polling,
+UDP/TCP DNS queries, and graceful shutdown, plus a small set of safe Go
+runtime/network syscalls. It does not allow mount, unshare, setns, ptrace, bpf,
+keyctl, io_uring, perf_event_open, chmod/chown, or other filesystem
+metadata-mutating syscalls.
+
+Example rootless Podman invocation:
+
+```sh
+podman run -d --name 4via6-dns \
+  --read-only \
+  --user 65534:65534 \
+  --cap-drop ALL \
+  --security-opt no-new-privileges \
+  --security-opt seccomp=4via6-dns-seccomp.json \
+  --sysctl net.ipv4.ip_unprivileged_port_start=53 \
+  -e LISTEN_ADDR=:53 \
+  -e DOMAIN=4via6.example.com \
+  -e HEADSCALE_URL=https://headscale.example.com \
+  --env-file 4via6-dns.env \
+  -p 53:53/udp -p 53:53/tcp \
+  4via6-dns:latest
 ```
 
-`Containerfile` builds a small image; adjust the user/port settings for the
-deployment.
+Put `HEADSCALE_API_KEY` in an `0600` env file rather than on the command line.
+`--sysctl net.ipv4.ip_unprivileged_port_start=53` lets the non-root process bind
+port 53 inside the container without adding `CAP_NET_BIND_SERVICE`. Do not
+publish port 53 publicly; attach/expose the resolver on the tailnet address
+expected by `dns.nameservers.split`.
+
+Quadlet equivalent:
+
+```ini
+[Container]
+Image=localhost/4via6-dns:latest
+User=65534:65534
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+SeccompProfile=/path/to/4via6-dns-seccomp.json
+Sysctl=net.ipv4.ip_unprivileged_port_start=53
+Environment=LISTEN_ADDR=:53
+Environment=DOMAIN=4via6.example.com
+Environment=HEADSCALE_URL=https://headscale.example.com
+EnvironmentFile=/path/to/4via6-dns.env
+# Add Network=/PublishPort= as appropriate for the tailnet address.
+```
 
 ## Test
 
